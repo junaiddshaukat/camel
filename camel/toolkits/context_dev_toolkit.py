@@ -18,6 +18,8 @@ from camel.toolkits.base import BaseToolkit
 from camel.toolkits.function_tool import FunctionTool
 from camel.utils import MCPServer, api_keys_required
 
+_TRUNCATION_NOTICE = "\n\n[Content truncated]"
+
 
 @MCPServer()
 class ContextDevToolkit(BaseToolkit):
@@ -48,6 +50,7 @@ class ContextDevToolkit(BaseToolkit):
         enable_search: bool = True,
         enable_crawl: bool = True,
         enable_map: bool = True,
+        max_characters: Optional[int] = 20000,
     ) -> None:
         r"""Initializes the ContextDevToolkit.
 
@@ -65,6 +68,10 @@ class ContextDevToolkit(BaseToolkit):
                 (default: :obj:`True`)
             enable_map (bool): Whether to expose the map tool.
                 (default: :obj:`True`)
+            max_characters (Optional[int]): The maximum number of Markdown
+                characters returned per page by the scrape and crawl tools.
+                Longer pages are cut and end with a truncation notice. Set to
+                :obj:`None` to return full pages. (default: :obj:`20000`)
         """
         super().__init__(timeout=timeout)
         try:
@@ -86,6 +93,13 @@ class ContextDevToolkit(BaseToolkit):
         self.enable_search = enable_search
         self.enable_crawl = enable_crawl
         self.enable_map = enable_map
+        self.max_characters = max_characters
+
+    def _truncate(self, markdown: str) -> str:
+        r"""Cuts Markdown to ``max_characters`` and marks it as truncated."""
+        if self.max_characters is None or len(markdown) <= self.max_characters:
+            return markdown
+        return markdown[: self.max_characters] + _TRUNCATION_NOTICE
 
     def context_dev_scrape_website(self, url: str) -> Dict[str, Any]:
         r"""Scrapes a single web page and returns its content as Markdown.
@@ -110,7 +124,7 @@ class ContextDevToolkit(BaseToolkit):
             return {
                 "url": response.url,
                 "title": response.metadata.title,
-                "markdown": markdown.data,
+                "markdown": self._truncate(markdown.data),
             }
         except Exception as e:
             return {"error": f"Failed to scrape {url}: {e!s}"}
@@ -174,7 +188,7 @@ class ContextDevToolkit(BaseToolkit):
                     {
                         "url": page.metadata.url,
                         "title": page.metadata.title,
-                        "markdown": page.markdown,
+                        "markdown": self._truncate(page.markdown),
                     }
                     for page in response.results
                     if page.metadata.success

@@ -258,3 +258,65 @@ def test_get_tools_respects_enable_flags():
         "context_dev_scrape_website",
         "context_dev_search_web",
     ]
+
+
+def _scrape_response(markdown_text):
+    return SimpleNamespace(
+        url="https://example.com",
+        metadata=SimpleNamespace(title="Example Domain"),
+        markdown=SimpleNamespace(
+            success=True,
+            data=markdown_text,
+            error_code=None,
+            message=None,
+        ),
+    )
+
+
+def test_scrape_website_truncates_long_markdown():
+    with patch("context.dev.ContextDev"):
+        toolkit = ContextDevToolkit(api_key="test-key", max_characters=10)
+    toolkit.client.web.scrape.return_value = _scrape_response("a" * 25)
+
+    result = toolkit.context_dev_scrape_website("https://example.com")
+
+    assert result["markdown"] == "a" * 10 + "\n\n[Content truncated]"
+
+
+def test_scrape_website_keeps_short_markdown():
+    with patch("context.dev.ContextDev"):
+        toolkit = ContextDevToolkit(api_key="test-key", max_characters=10)
+    toolkit.client.web.scrape.return_value = _scrape_response("short")
+
+    result = toolkit.context_dev_scrape_website("https://example.com")
+
+    assert result["markdown"] == "short"
+
+
+def test_scrape_website_no_limit_when_max_characters_is_none():
+    with patch("context.dev.ContextDev"):
+        toolkit = ContextDevToolkit(api_key="test-key", max_characters=None)
+    toolkit.client.web.scrape.return_value = _scrape_response("a" * 50000)
+
+    result = toolkit.context_dev_scrape_website("https://example.com")
+
+    assert result["markdown"] == "a" * 50000
+
+
+def test_crawl_website_truncates_each_page():
+    with patch("context.dev.ContextDev"):
+        toolkit = ContextDevToolkit(api_key="test-key", max_characters=5)
+    toolkit.client.web.web_crawl_md.return_value = SimpleNamespace(
+        results=[
+            SimpleNamespace(
+                markdown="0123456789",
+                metadata=SimpleNamespace(
+                    url="https://example.com", title="Home", success=True
+                ),
+            )
+        ]
+    )
+
+    result = toolkit.context_dev_crawl_website("https://example.com")
+
+    assert result["pages"][0]["markdown"] == "01234\n\n[Content truncated]"
